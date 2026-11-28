@@ -650,6 +650,20 @@ function lastTime(id){
    ses.clk = {acc: ms acumulados, run: momento en que se reanudó (0 si parado), end: terminado}
    Se basa en la hora real, así que sigue contando aunque cierres la app o bloquees el móvil. */
 let clkTick = null, clockPaint = null;
+/* Mantener la pantalla encendida (Wake Lock) mientras algún cronómetro de entreno de hoy está en marcha */
+let wakeLock = null;
+async function syncWakeLock(){
+  const want = document.visibilityState === 'visible' &&
+    Object.values(state.ses).some(s => s && s.d === today && s.clk && s.clk.run && !s.clk.end);
+  try{
+    if (want && !wakeLock && 'wakeLock' in navigator){
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!want && wakeLock){
+      const w = wakeLock; wakeLock = null; await w.release();
+    }
+  }catch(e){ wakeLock = null; }   // no compatible o denegado: la pantalla se apaga como siempre
+}
 const clkMs = c => !c ? 0 : (c.acc || 0) + (c.run ? Date.now() - c.run : 0);
 function fmtClock(ms){
   const t = Math.floor(ms/1000), h = Math.floor(t/3600), m = Math.floor(t%3600/60), sec = t%60;
@@ -804,7 +818,7 @@ function render(){
       if (c.end){ delete c.end; c.run = Date.now(); }           // reabrir un entreno terminado
       else if (c.run){ c.acc += Date.now() - c.run; c.run = 0; } // pausar
       else c.run = Date.now();                                   // empezar o seguir
-      save();
+      save(); syncWakeLock();
     });
     stop.addEventListener('click', () => {
       if (!armed){
@@ -814,7 +828,7 @@ function render(){
       clearTimeout(armed); armed = null;
       const s = S(); const c = s.clk; if (!c) return;
       if (c.run){ c.acc += Date.now() - c.run; c.run = 0; }
-      c.end = true; save();
+      c.end = true; save(); syncWakeLock();
     });
     function paint(){
       const c = clk(), ms = clkMs(c);
@@ -831,7 +845,8 @@ function render(){
     clearInterval(clkTick);
     clkTick = setInterval(() => { const c = clk(); if (c && c.run) paint(); }, 1000);
     paint();
-    clockPaint = paint;
+    clockPaint = () => { paint(); syncWakeLock(); };
+    syncWakeLock();
     return box;
   }
 
@@ -937,7 +952,10 @@ function render(){
       wb.setAttribute('aria-label', 'Contar ' + fmtRest(workSecs) + ' de ' + it.n + ', con cuenta atrás de 3 segundos');
       wb.addEventListener('click', () => {
         if (TM && TM.owner === wb){ stopTimer(); return; }
-        startTimer(wb, workSecs, {kind:'work', tag:slot});
+        startTimer(wb, workSecs, {kind:'work', tag:slot, onDone: () => {
+          const t = tiles.find(t => !t.c.checked && !t.c.disabled);
+          if (t) t.c.click();   // marca la serie como hecha y arranca el descanso (salvo en la última)
+        }});
       });
     }
     const paintRest = () => {
@@ -1192,8 +1210,8 @@ function render(){
     NOTES.map(n => '<li>' + richText(n) + '</li>').join('') +
     '<li><b>Si no llegas</b> al número bajo del rango en dos sesiones seguidas, baja un escalón de peso.</li>' +
     '<li><b>Descansos:</b> respétalos en los ejercicios grandes (2 min); en los pequeños puedes ir algo más rápido. El reloj de descanso arranca solo al marcar una serie; con <b>−</b> y <b>+</b> en el propio reloj lo cambias de 15 en 15 s y se recuerda para ese ejercicio. Con ↺ vuelves al del programa.</li>' +
-    '<li><b>Ejercicios por tiempo</b> (plancha…): pulsa <b>▶</b>, cuenta 3, 2, 1 para que te dé tiempo a dejar el móvil y empieza. Pita al terminar.</li>' +
-    '<li><b>Tiempo del entreno:</b> pulsa <b>▶ Empezar entreno</b> al llegar. Puedes pausarlo y seguir; sigue contando aunque cierres la app. Se para solo al completar la rutina; también puedes pulsar <b>■ Terminar</b> (dos veces, para no hacerlo sin querer). El tiempo queda guardado en el historial.</li>' +
+    '<li><b>Ejercicios por tiempo</b> (plancha…): pulsa <b>▶</b>, cuenta 3, 2, 1 para que te dé tiempo a dejar el móvil y empieza. Al acabar el tiempo, la serie se marca sola y empieza el descanso.</li>' +
+    '<li><b>Tiempo del entreno:</b> pulsa <b>▶ Empezar entreno</b> al llegar. Puedes pausarlo y seguir; sigue contando aunque cierres la app. Mientras cuenta, la pantalla no se apaga sola. Se para solo al completar la rutina; también puedes pulsar <b>■ Terminar</b> (dos veces, para no hacerlo sin querer). El tiempo queda guardado en el historial.</li>' +
     '<li><b>Plegar:</b> toca el título de cualquier ejercicio para plegarlo o desplegarlo. Los terminados se pliegan solos.</li>' +
     (cardioName ? '<li><b>' + richText(cardioName) + ' después de las pesas</b>, no antes: así llegas fresco a los ejercicios de fuerza.</li>' : '') +
     '<li><b>Cada 6-8 semanas</b>, haz una semana más suave (2 series por ejercicio en vez de 3-4) para recuperar.</li>' +
@@ -1382,7 +1400,7 @@ function startTimer(owner, secs, opt){
   stopTimer();
   getAudio();   // el navegador solo deja activar el sonido al pulsar un botón
   const kind = opt.kind || 'rest', pre = kind === 'work' ? 3 : 0;
-  TM = { kind, owner, tag:opt.tag, adjust:opt.adjust || null, total:restSecs(secs), end:Date.now() + (pre + restSecs(secs))*1000 };
+  TM = { kind, owner, tag:opt.tag, adjust:opt.adjust || null, onDone:opt.onDone || null, total:restSecs(secs), end:Date.now() + (pre + restSecs(secs))*1000 };
   if (owner) owner.classList.add('run');
   scheduleBeeps();
   const pill = floatPill(); pill.classList.add('on');
@@ -1394,12 +1412,13 @@ function tickTimer(){
   const pill = floatPill(), main = pill.querySelector('.tp-main');
   const left = Math.max(0, Math.ceil((TM.end - Date.now())/1000));
   if (left <= 0){
-    const kind = TM.kind;
+    const kind = TM.kind, onDone = TM.onDone;
     clearInterval(timerInt); timerInt = null; beeps = [];
     if (TM.owner) TM.owner.classList.remove('run');
     TM = null; pill.classList.remove('on');
     try{ navigator.vibrate && navigator.vibrate([400,150,400,150,600]); }catch(e){}
-    if (kind === 'work') showAlarm('¡Tiempo!', 'Marca la serie como hecha · toca para cerrar');
+    // Ejercicio por tiempo: la serie se marca sola y empieza el descanso
+    if (kind === 'work'){ if (onDone) onDone(); }
     else showAlarm();
     return;
   }
@@ -1517,6 +1536,7 @@ async function init(){
 // Guarda al momento si la app pasa a segundo plano o se cierra
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && store){ clearTimeout(saveTimer); store.save(state); }
+  syncWakeLock();   // al volver a la app se pide otra vez
 });
 window.addEventListener('hashchange', render);
 init();
