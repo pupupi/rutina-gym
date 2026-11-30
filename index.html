@@ -141,15 +141,44 @@ details.guide ul{margin:8px 0 4px;padding-left:20px;color:var(--muted);font-size
 details.guide li{margin:4px 0}
 details.guide li b{color:var(--ink)}
 .hist{list-style:none;margin:6px 0 0;padding:0;font-size:.92rem}
-details.histbox,details.cfgbox{padding:12px 16px}
-details.cfgbox{margin-bottom:90px}
-details.cfgbox[open] summary{margin-bottom:6px}
+main.wrap{padding-bottom:90px}
+#hclock{display:flex;align-items:center;gap:8px}
+#hclock .sclock{flex:1;min-width:0}
+.sclock.run .sc-main,.sclock.pause .sc-main,.sclock.end .sc-main{min-width:44px;padding:5px 12px}
+.sc-stop{min-width:44px}
+.sc-main,.sc-stop{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.ci{width:18px;height:18px;fill:currentColor;flex:none}
+.ci.line{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#hclock .sc-time{flex:0 1 auto;white-space:nowrap}
+.hicons{display:flex;gap:2px;flex:none;margin-left:auto}
+.hicon{position:relative;width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
+.hicon:active{background:var(--line)}
+.hicon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hicon .dot{position:absolute;top:7px;right:7px;width:9px;height:9px;border-radius:50%;background:var(--done);border:2px solid var(--bg)}
+#sheet{position:fixed;inset:0;z-index:30}
+#sheet[hidden]{display:none}
+.sh-back{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+.sh-panel{position:absolute;left:0;right:0;bottom:0;max-width:720px;margin:0 auto;max-height:88vh;display:flex;flex-direction:column;
+  background:var(--bg);border-radius:18px 18px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.3);animation:shUp .2s ease-out}
+@keyframes shUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+.sh-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 6px}
+.sh-head h2{margin:0;font:700 1.45rem "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ink)}
+.sh-x{width:38px;height:38px;border-radius:50%;border:0;background:var(--surface);color:var(--ink);font-size:1.05rem;cursor:pointer}
+.sh-body{overflow:auto;-webkit-overflow-scrolling:touch;padding:0 16px calc(env(safe-area-inset-bottom,0px) + 22px)}
+body.noscroll{overflow:hidden}
+.histtitle{margin:18px 0 0;font:700 1.05rem "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ink)}
+.helpbox ul{margin:6px 0 4px;padding-left:20px;color:var(--muted);font-size:.95rem}
+.helpbox li{margin:6px 0}
+.helpbox li b{color:var(--ink)}
+.helpbox .guide-in h3{margin-top:2px}
+.cyclenote{cursor:pointer}
+.cyclenote u{color:var(--accent);font-weight:600}
 .guide-in h3{margin:10px 0 0;font:700 1.05rem "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ink)}
-details.cfgbox .block{border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent;padding:12px 0 4px;margin:12px 0 0}
-details.cfgbox .tools{margin:10px 0 0}
-details.cfgbox .block.backup{margin-bottom:0}
-details.guide ul.hist{padding:0;margin:8px 0 0;color:inherit;font-size:.92rem}
-details.guide ul.hist li{margin:0}
+main .cfgbox .block,.cfgbox .block{border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent;padding:12px 0 4px;margin:12px 0 0}
+.cfgbox .tools{margin:4px 0 0}
+.cfgbox .block.backup{margin-bottom:0}
+.cfgbox .block.myprog{border-top:1px solid var(--line)}
+.histbox ul.hist{padding:0;margin:6px 0 0;color:inherit;font-size:.92rem}
 .cycle{margin:10px 0 4px}
 .cycle .cy-t{display:flex;justify-content:space-between;gap:8px;margin:0 0 6px;color:var(--ink)}
 .cycle .cy-t span{color:var(--muted);font-variant-numeric:tabular-nums}
@@ -583,7 +612,8 @@ function timedSecs(r){
 const fmtShort = s => s < 60 ? s + ' s' : (s % 60 ? Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') : (s/60) + ' min');
 const fmtRest = s => s < 60 ? s + ' s' : (s % 60 ? Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') + ' min' : (s/60) + ' min');
 
-function setStatus(t){ const el = $('#status'); if (el) el.textContent = t; }
+let lastStatus = '';
+function setStatus(t){ lastStatus = t; const el = $('#status'); if (el) el.textContent = t; }
 function scheduleSave(){
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { if (store) store.save(state); }, 600);
@@ -626,7 +656,7 @@ function score(ses){
 }
 
 /* Sesiones con algo hecho, de la más reciente a la más antigua */
-function history(){
+function sessionHistory(){
   return Object.values(state.ses).filter(s => R[s.r] && score(s).any)
     .sort((a,b) => (b.d+String(b.t).padStart(15,'0')).localeCompare(a.d+String(a.t).padStart(15,'0')));
 }
@@ -643,7 +673,7 @@ function cycleInfo(){
   return { n, cnt, goal, done, pct: Math.round(done / goal * 100), complete: done >= goal };
 }
 function nextRoutine(){
-  const h = history();
+  const h = sessionHistory();
   if (!h.length) return {r:'A', last:null};
   const last = h[0];
   if (last.d === today) return {r:last.r, last, todayDone:true};
@@ -705,11 +735,71 @@ function fmtDur(ms){
   return h ? h + ' h' + (m%60 ? ' ' + m%60 + ' min' : '') : m + ' min';
 }
 
+/* ===================== ICONOS Y PANELES ===================== */
+/* Iconos del cronómetro del entreno (dibujados, iguales en todos los móviles) */
+const CI = {
+  play:  '<svg class="ci" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+  pause: '<svg class="ci" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>',
+  stop:  '<svg class="ci" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  again: '<svg class="ci line" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4.5V9h4.5"/></svg>'
+};
+const ICONS = {
+  hist: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 4.5V9h4.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  help: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.5"/><path d="M12 16.8v.2"/></svg>',
+  cfg:  '<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>'
+};
+function headIcons(cycleDone){
+  const box = document.createElement('div'); box.className = 'hicons';
+  for (const [k, label] of [['hist','Historial'],['help','Ayuda'],['cfg','Configuración']]){
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'hicon'; b.innerHTML = ICONS[k];
+    b.setAttribute('aria-label', label); b.title = label;
+    if (k === 'hist' && cycleDone){ const d = document.createElement('i'); d.className = 'dot'; b.appendChild(d); }
+    b.addEventListener('click', () => openSheet(k));
+    box.appendChild(b);
+  }
+  return box;
+}
+let SHEETS = {}, sheetOpen = null;
+function sheetEl(){
+  let el = document.getElementById('sheet');
+  if (!el){
+    el = document.createElement('div'); el.id = 'sheet'; el.hidden = true;
+    el.innerHTML = '<div class="sh-back"></div><div class="sh-panel" role="dialog" aria-modal="true" aria-labelledby="shtitle">' +
+      '<div class="sh-head"><h2 id="shtitle"></h2><button type="button" class="sh-x" aria-label="Cerrar">✕</button></div><div class="sh-body"></div></div>';
+    el.querySelector('.sh-back').addEventListener('click', () => closeSheet());
+    el.querySelector('.sh-x').addEventListener('click', () => closeSheet());
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen) closeSheet(); });
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function openSheet(name){
+  if (!SHEETS[name]) return;
+  const was = sheetOpen; sheetOpen = name;
+  // El botón «atrás» del móvil cierra el panel
+  if (!was){ try{ history.pushState({sheet:1}, ''); }catch(e){} }
+  refreshSheet(true);
+}
+function closeSheet(fromBack){
+  if (!sheetOpen) return;
+  sheetOpen = null;
+  const el = sheetEl(); el.hidden = true; document.body.classList.remove('noscroll');
+  if (!fromBack && history.state && history.state.sheet){ try{ history.back(); }catch(e){} }
+}
+window.addEventListener('popstate', () => { if (sheetOpen) closeSheet(true); });
+function refreshSheet(fresh){
+  if (!sheetOpen || !SHEETS[sheetOpen]) return;
+  const el = sheetEl(), body = el.querySelector('.sh-body'), top = body.scrollTop;
+  el.querySelector('h2').textContent = SHEETS[sheetOpen].title;
+  body.replaceChildren(SHEETS[sheetOpen].el);
+  body.scrollTop = fresh ? 0 : top;
+  el.hidden = false; document.body.classList.add('noscroll');
+  const st = $('#status'); if (st) st.textContent = lastStatus;
+}
+
 /* ===================== PLEGADO ===================== */
 // Plegado elegido a mano para cada bloque (solo durante esta visita): true = plegado
 const foldOver = new Map();
-// Secciones de abajo (Últimos entrenos, Ayuda y configuración) que has abierto
-const openSections = new Set();
 /* Cualquier bloque se pliega o despliega tocando su título. Los terminados se pliegan solos.
    head = zona que se toca para abrir/cerrar */
 function foldable(sec, head, key){
@@ -824,7 +914,9 @@ function render(){
   const cyc = cycleInfo();
   if (cyc.complete){
     const cn = document.createElement('p'); cn.className = 'cyclenote';
-    cn.innerHTML = '<b>Has completado el ciclo de esta rutina.</b> Puedes seguir con ella, pero es buen momento para pedir a Claude una rutina nueva. Lo tienes en «Últimos entrenos», abajo.';
+    cn.innerHTML = '<b>Has completado el ciclo de esta rutina.</b> Puedes seguir con ella, pero es buen momento para pedir a Claude una rutina nueva. <u>Ver historial</u>';
+    cn.setAttribute('role','button'); cn.tabIndex = 0;
+    cn.addEventListener('click', () => openSheet('hist'));
     main.appendChild(cn);
   }
 
@@ -841,7 +933,7 @@ function render(){
   const prog = document.createElement('div');
   prog.innerHTML = '<div class="chips"></div><div class="pline"><div class="progress"><i></i></div><div class="ptext"></div></div>';
   const hp = $('#hprog'); hp.innerHTML = '';
-  const hc = $('#hclock'); hc.innerHTML = ''; hc.appendChild(sessionClock()); hp.appendChild(prog);
+  const hc = $('#hclock'); hc.innerHTML = ''; hc.append(sessionClock(), headIcons(cyc.complete)); hp.appendChild(prog);
 
   function sessionClock(){
     const box = document.createElement('div'); box.className = 'sclock';
@@ -872,12 +964,13 @@ function render(){
     function paint(){
       const c = clk(), ms = clkMs(c);
       box.className = 'sclock' + (!c ? '' : c.end ? ' end' : c.run ? ' run' : ' pause');
-      if (!c){ main.textContent = '▶ Empezar entreno'; time.textContent = ''; stop.hidden = true; }
-      else if (c.end){ main.textContent = '↺ Seguir'; time.textContent = '✓ Entreno: ' + fmtDur(ms); stop.hidden = true; }
+      if (!c){ main.innerHTML = CI.play + '<span>Empezar entreno</span>'; time.textContent = ''; stop.hidden = true; }
+      else if (c.end){ main.innerHTML = CI.again; time.textContent = '✓ ' + fmtDur(ms); stop.hidden = true; }
       else {
-        main.textContent = c.run ? '⏸ Pausar' : '▶ Seguir';
-        time.textContent = fmtClock(ms) + (c.run ? '' : ' · en pausa');
-        stop.hidden = false; if (!armed){ stop.textContent = '■ Terminar'; stop.classList.remove('armed'); }
+        main.innerHTML = c.run ? CI.pause : CI.play;
+        time.textContent = fmtClock(ms);   // en pausa se ve en gris
+        stop.hidden = false; if (!armed){ stop.innerHTML = CI.stop; stop.classList.remove('armed'); }
+        stop.setAttribute('aria-label', 'Terminar el entreno (pulsa dos veces)');
       }
       main.setAttribute('aria-label', !c ? 'Empezar a contar el tiempo del entreno' : c.end ? 'Seguir contando el entreno' : c.run ? 'Pausar el tiempo del entreno' : 'Seguir contando el tiempo del entreno');
     }
@@ -1238,17 +1331,11 @@ function render(){
   simpleBlock('__cardio', routine.cardio.name + ' · ' + routine.cardio.min + ' min', routine.cardio.text, cin);
   }
 
-  /* Secciones plegables (se recuerda si las abriste mientras la app está abierta) */
-  const fold2 = (cls, title) => {
-    const d = document.createElement('details'); d.className = 'guide ' + cls;
-    d.open = openSections.has(cls);
-    d.addEventListener('toggle', () => { if (d.open) openSections.add(cls); else openSections.delete(cls); });
-    const sm = document.createElement('summary'); sm.textContent = title; d.appendChild(sm);
-    return d;
-  };
+  /* Paneles que se abren con los iconos de arriba: historial, ayuda y configuración */
+  const panel = cls => { const d = document.createElement('div'); d.className = 'panel ' + cls; return d; };
 
   /* Últimos entrenos + ciclo de la rutina */
-  const hd = fold2('histbox', 'Últimos entrenos');
+  const hd = panel('histbox');
   const cy = document.createElement('div'); cy.className = 'cycle' + (cyc.complete ? ' done' : '');
   const cyT = document.createElement('p'); cyT.className = 'cy-t';
   cyT.innerHTML = '<b>Ciclo de esta rutina</b><span></span>';
@@ -1259,7 +1346,7 @@ function render(){
   cyD.textContent = ORDER.map(k => k + ' ' + Math.min(cyc.cnt[k], cyc.n) + '/' + cyc.n).join(' · ');
   const cyH = document.createElement('p'); cyH.className = 'tip';
   cyH.textContent = cyc.complete
-    ? '¡Ciclo completado! Puedes seguir con esta rutina, pero lo recomendable ahora es pedir a Claude una nueva. Copia el mensaje, pégalo en Claude y adjunta tu rutina («⬇ Compartir mi rutina», en Ayuda y configuración).'
+    ? '¡Ciclo completado! Puedes seguir con esta rutina, pero lo recomendable ahora es pedir a Claude una nueva. Copia el mensaje, pégalo en Claude y adjunta tu rutina («⬇ Compartir mi rutina», en Configuración).'
     : 'Cuando hayas hecho cada día ' + cyc.n + ' veces, te recomendaremos pedir a Claude una rutina nueva. Cuentan los entrenos hechos al menos a la mitad.';
   cy.append(cyT, cyB, cyD, cyH);
   if (cyc.complete){
@@ -1281,7 +1368,7 @@ function render(){
     crow.append(cpb, ncb); cy.append(crow, cpMsg);
   }
   hd.appendChild(cy);
-  const hs = history().slice(0, 8);
+  const hs = sessionHistory().slice(0, 8);
   if (hs.length){
     const ul = document.createElement('ul'); ul.className = 'hist';
     for (const s of hs){
@@ -1294,10 +1381,12 @@ function render(){
   } else {
     const p0 = document.createElement('p'); p0.className = 'tip'; p0.textContent = 'Todavía no hay entrenos.'; hd.appendChild(p0);
   }
-  main.appendChild(hd);
+  const hTitle = document.createElement('h3'); hTitle.className = 'histtitle'; hTitle.textContent = 'Últimos entrenos';
+  hd.insertBefore(hTitle, cy.nextSibling);
 
-  /* Ayuda y configuración: guía, borrar lo de hoy, tu rutina y copia de seguridad */
-  const cfg = fold2('cfgbox', 'Ayuda y configuración');
+  /* Ayuda: guía. Configuración: borrar lo de hoy, tu rutina y copia de seguridad */
+  const help = panel('helpbox');
+  const cfg = panel('cfgbox');
   const cfgBody = cfg;
   const cardioName = (ORDER.map(k => R[k].cardio).find(Boolean) || {}).name;
   const g = document.createElement('div'); g.className = 'guide-in';
@@ -1311,14 +1400,15 @@ function render(){
     '<li><b>Descansos:</b> respétalos en los ejercicios grandes (2 min); en los pequeños puedes ir algo más rápido. El reloj de descanso arranca solo al marcar una serie; con <b>−</b> y <b>+</b> en el propio reloj lo cambias de 15 en 15 s y se recuerda para ese ejercicio. Con ↺ vuelves al del programa.</li>' +
     '<li><b>Ejercicios por tiempo</b> (plancha…): pulsa <b>▶</b>, cuenta 3, 2, 1 para que te dé tiempo a dejar el móvil y empieza. Al acabar el tiempo, la serie se marca sola y empieza el descanso.</li>' +
     '<li><b>Tiempo del entreno:</b> pulsa <b>▶ Empezar entreno</b> al llegar. Puedes pausarlo y seguir; sigue contando aunque cierres la app. Mientras cuenta, la pantalla no se apaga sola. Se para solo al completar la rutina; también puedes pulsar <b>■ Terminar</b> (dos veces, para no hacerlo sin querer). El tiempo queda guardado en el historial.</li>' +
+    '<li><b>Arriba a la derecha:</b> historial (y el ciclo de la rutina), esta ayuda y la configuración (tu rutina y la copia de seguridad).</li>' +
     '<li><b>Plegar:</b> toca el título de cualquier ejercicio para plegarlo o desplegarlo. Los terminados se pliegan solos.</li>' +
     (cardioName ? '<li><b>' + richText(cardioName) + ' después de las pesas</b>, no antes: así llegas fresco a los ejercicios de fuerza.</li>' : '') +
     '<li><b>Cada 6-8 semanas</b>, haz una semana más suave (2 series por ejercicio en vez de 3-4) para recuperar.</li>' +
     '</ul>';
-  cfgBody.appendChild(g);
+  help.appendChild(g);
 
   const tools = document.createElement('div'); tools.className = 'tools';
-  tools.innerHTML = '<span id="status"></span>';
+  tools.innerHTML = '<span id="status"></span>'; tools.firstChild.textContent = lastStatus;
   const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'warn'; reset.textContent = 'Borrar lo marcado hoy en esta rutina';
   let armed = null;
   reset.addEventListener('click', () => {
@@ -1366,7 +1456,12 @@ function render(){
   bx.append(exb, imb, fi); bk.appendChild(bx);
   const bmsg = document.createElement('p'); bmsg.id = 'bkmsg'; bmsg.className = 'tip'; bmsg.style.margin = '8px 0 0'; bk.appendChild(bmsg);
   cfgBody.appendChild(bk);
-  main.appendChild(cfg);
+  SHEETS = {
+    hist: { title:'Historial', el:hd },
+    help: { title:'Ayuda', el:help },
+    cfg:  { title:'Configuración', el:cfg }
+  };
+  refreshSheet();
   setStatus(store ? store.label : 'Cargando…');
 
   function paintAll(){
