@@ -141,6 +141,23 @@ details.guide ul{margin:8px 0 4px;padding-left:20px;color:var(--muted);font-size
 details.guide li{margin:4px 0}
 details.guide li b{color:var(--ink)}
 .hist{list-style:none;margin:6px 0 0;padding:0;font-size:.92rem}
+details.histbox,details.cfgbox{padding:12px 16px}
+details.cfgbox{margin-bottom:90px}
+details.cfgbox[open] summary{margin-bottom:6px}
+.guide-in h3{margin:10px 0 0;font:700 1.05rem "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ink)}
+details.cfgbox .block{border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent;padding:12px 0 4px;margin:12px 0 0}
+details.cfgbox .tools{margin:10px 0 0}
+details.cfgbox .block.backup{margin-bottom:0}
+details.guide ul.hist{padding:0;margin:8px 0 0;color:inherit;font-size:.92rem}
+details.guide ul.hist li{margin:0}
+.cycle{margin:10px 0 4px}
+.cycle .cy-t{display:flex;justify-content:space-between;gap:8px;margin:0 0 6px;color:var(--ink)}
+.cycle .cy-t span{color:var(--muted);font-variant-numeric:tabular-nums}
+.cycle .bar{height:10px;border-radius:999px;background:var(--line);overflow:hidden}
+.cycle .bar i{display:block;height:100%;background:var(--accent);border-radius:999px}
+.cycle.done .bar i{background:var(--done)}
+.cycle .cy-d{margin:6px 0 0;color:var(--muted);font-size:.88rem;font-variant-numeric:tabular-nums}
+.cyclenote{margin:8px 0 12px;padding:10px 14px;border-radius:12px;border:1px solid var(--done);color:var(--ink);font-size:.92rem;background:color-mix(in srgb,var(--done) 8%,transparent)}
 .hist li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
 .hist li span:last-child{color:var(--muted);white-space:nowrap}
 .tools{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:18px 0 28px;flex-wrap:wrap}
@@ -405,7 +422,7 @@ const BASE_R = {
     ]}
 };
 const BASE_PROG = {
-  name:'Rutina original · tonificar, 4 días', desc:'', EX:BASE_EX, R:BASE_R, ORDER:['A','B','C','D'],
+  name:'Rutina original · tonificar, 4 días', desc:'', EX:BASE_EX, R:BASE_R, ORDER:['A','B','C','D'], cycle:10,
   notes:['**Para tonificar** lo que marca la diferencia es ir subiendo peso poco a poco y acompañarlo de la alimentación: una ligera reducción de calorías y proteína en cada comida (unos 1,6 g por kg de peso al día, en tu caso unos 130 g).']
 };
 /* Programa activo: el original o el importado */
@@ -429,7 +446,8 @@ function applyProgram(P){
      "dias": [ {"titulo":"Pecho + cuádriceps", "corto":"Pecho",
                 "calentamiento":{…}|null, "cardio":{…}|null,   // opcional: cambia o quita el de por defecto
                 "ejercicios":[ {"series":4, "reps":"8-12", "descanso":"90 s", "opciones":["id1","id2"]} ] } ],
-     "consejos": ["texto con **negrita**", …]
+     "consejos": ["texto con **negrita**", …],
+     "ciclo": 10   // veces que se hace cada día antes de recomendar una rutina nueva (opcional, 10)
    }
    Los días se nombran A, B, C… por orden (máx. 6). Un id que no esté en "ejercicios"
    puede ser uno de la biblioteca de la app (BASE_EX). */
@@ -497,7 +515,8 @@ function parseProgram(p){
     ORD.push(L);
   });
   const notes = Array.isArray(p.consejos) ? p.consejos.map(x => str(x, 600)).filter(Boolean).slice(0, 15) : [];
-  return { name: str(p.nombre, 60) || 'Mi rutina', desc: str(p.descripcion, 300), EX:ex, R:R2, ORDER:ORD, notes };
+  const cycle = int(p.ciclo, 1, 50) || 10;
+  return { name: str(p.nombre, 60) || 'Mi rutina', desc: str(p.descripcion, 300), EX:ex, R:R2, ORDER:ORD, notes, cycle };
 }
 /* Rutina activa en formato de archivo (para compartirla) */
 function programToFile(){
@@ -516,7 +535,7 @@ function programToFile(){
   }
   const blk = (b, cardio) => !b ? null : Object.assign(cardio ? {nombre:b.name} : {}, {min:b.min, texto:b.text});
   return {
-    tipo:'rutina-gym', version:1, nombre:PROG.name, descripcion:PROG.desc || undefined,
+    tipo:'rutina-gym', version:1, nombre:PROG.name, descripcion:PROG.desc || undefined, ciclo:PROG.cycle || 10,
     ejercicios,
     dias: ORDER.map(k => ({ titulo:R[k].title, corto:R[k].short,
       calentamiento: blk(R[k].warm, false), cardio: blk(R[k].cardio, true),
@@ -611,6 +630,18 @@ function history(){
   return Object.values(state.ses).filter(s => R[s.r] && score(s).any)
     .sort((a,b) => (b.d+String(b.t).padStart(15,'0')).localeCompare(a.d+String(a.t).padStart(15,'0')));
 }
+/* Ciclo de la rutina: cuántas veces se ha hecho cada día (al menos a la mitad) desde que empezó el ciclo */
+function cycleInfo(){
+  const n = PROG.cycle || 10, since = (state.cycle && state.cycle.since) || '';
+  const cnt = {}; for (const k of ORDER) cnt[k] = 0;
+  for (const s of Object.values(state.ses)){
+    if (!s || !(s.r in cnt) || (since && s.d < since)) continue;
+    if (score(s).pct >= 50) cnt[s.r]++;
+  }
+  const goal = n * ORDER.length;
+  const done = ORDER.reduce((a, k) => a + Math.min(cnt[k], n), 0);
+  return { n, cnt, goal, done, pct: Math.round(done / goal * 100), complete: done >= goal };
+}
 function nextRoutine(){
   const h = history();
   if (!h.length) return {r:'A', last:null};
@@ -677,6 +708,8 @@ function fmtDur(ms){
 /* ===================== PLEGADO ===================== */
 // Plegado elegido a mano para cada bloque (solo durante esta visita): true = plegado
 const foldOver = new Map();
+// Secciones de abajo (Últimos entrenos, Ayuda y configuración) que has abierto
+const openSections = new Set();
 /* Cualquier bloque se pliega o despliega tocando su título. Los terminados se pliegan solos.
    head = zona que se toca para abrir/cerrar */
 function foldable(sec, head, key){
@@ -788,6 +821,12 @@ function render(){
     if (rk !== nx.r && !nx.todayDone) rot.innerHTML += ' (Estás viendo la ' + rk + ').';
   }
   main.appendChild(rot);
+  const cyc = cycleInfo();
+  if (cyc.complete){
+    const cn = document.createElement('p'); cn.className = 'cyclenote';
+    cn.innerHTML = '<b>Has completado el ciclo de esta rutina.</b> Puedes seguir con ella, pero es buen momento para pedir a Claude una rutina nueva. Lo tienes en «Últimos entrenos», abajo.';
+    main.appendChild(cn);
+  }
 
   let helpHidden = false; try{ helpHidden = localStorage.getItem('rutina-help-off') === '1'; }catch(e){}
   if (!helpHidden){
@@ -1199,10 +1238,70 @@ function render(){
   simpleBlock('__cardio', routine.cardio.name + ' · ' + routine.cardio.min + ' min', routine.cardio.text, cin);
   }
 
-  /* Guía */
+  /* Secciones plegables (se recuerda si las abriste mientras la app está abierta) */
+  const fold2 = (cls, title) => {
+    const d = document.createElement('details'); d.className = 'guide ' + cls;
+    d.open = openSections.has(cls);
+    d.addEventListener('toggle', () => { if (d.open) openSections.add(cls); else openSections.delete(cls); });
+    const sm = document.createElement('summary'); sm.textContent = title; d.appendChild(sm);
+    return d;
+  };
+
+  /* Últimos entrenos + ciclo de la rutina */
+  const hd = fold2('histbox', 'Últimos entrenos');
+  const cy = document.createElement('div'); cy.className = 'cycle' + (cyc.complete ? ' done' : '');
+  const cyT = document.createElement('p'); cyT.className = 'cy-t';
+  cyT.innerHTML = '<b>Ciclo de esta rutina</b><span></span>';
+  cyT.querySelector('span').textContent = cyc.done + ' de ' + cyc.goal + ' entrenos';
+  const cyB = document.createElement('div'); cyB.className = 'bar'; cyB.innerHTML = '<i></i>';
+  cyB.firstChild.style.width = cyc.pct + '%';
+  const cyD = document.createElement('p'); cyD.className = 'cy-d';
+  cyD.textContent = ORDER.map(k => k + ' ' + Math.min(cyc.cnt[k], cyc.n) + '/' + cyc.n).join(' · ');
+  const cyH = document.createElement('p'); cyH.className = 'tip';
+  cyH.textContent = cyc.complete
+    ? '¡Ciclo completado! Puedes seguir con esta rutina, pero lo recomendable ahora es pedir a Claude una nueva. Copia el mensaje, pégalo en Claude y adjunta tu rutina («⬇ Compartir mi rutina», en Ayuda y configuración).'
+    : 'Cuando hayas hecho cada día ' + cyc.n + ' veces, te recomendaremos pedir a Claude una rutina nueva. Cuentan los entrenos hechos al menos a la mitad.';
+  cy.append(cyT, cyB, cyD, cyH);
+  if (cyc.complete){
+    const crow = document.createElement('div'); crow.className = 'bkrow';
+    const cpb = document.createElement('button'); cpb.type = 'button'; cpb.textContent = '📋 Copiar mensaje para Claude';
+    const msg = 'Hola Claude. He completado el ciclo de mi rutina de la app del gym «Rutina gym» (https://pupupi.github.io/rutina-gym/): «' + PROG.name + '», ' + ORDER.length + (ORDER.length === 1 ? ' día' : ' días') + ', cada día ' + cyc.n + ' veces. Quiero una rutina nueva para la siguiente etapa, en el formato de archivo de rutina de esa app. Te adjunto mi rutina actual.';
+    const cpMsg = document.createElement('p'); cpMsg.className = 'tip'; cpMsg.style.margin = '6px 0 0';
+    cpb.addEventListener('click', async () => {
+      try{ await navigator.clipboard.writeText(msg); cpMsg.textContent = 'Mensaje copiado. Pégalo en un chat con Claude.'; }
+      catch(e){ cpMsg.textContent = msg; }
+    });
+    const ncb = document.createElement('button'); ncb.type = 'button'; ncb.textContent = '↻ Empezar otro ciclo';
+    let nArm = null;
+    ncb.addEventListener('click', () => {
+      if (!nArm){ ncb.textContent = '¿Seguro? Pulsa otra vez'; nArm = setTimeout(() => { nArm = null; ncb.textContent = '↻ Empezar otro ciclo'; }, 3000); return; }
+      clearTimeout(nArm);
+      state.cycle = { since: today }; if (store) store.save(state); render();
+    });
+    crow.append(cpb, ncb); cy.append(crow, cpMsg);
+  }
+  hd.appendChild(cy);
+  const hs = history().slice(0, 8);
+  if (hs.length){
+    const ul = document.createElement('ul'); ul.className = 'hist';
+    for (const s of hs){
+      const li = document.createElement('li');
+      const a1 = document.createElement('span'); a1.textContent = wday(s.d) + ' ' + fdate(s.d) + ' · ' + s.r + ' ' + R[s.r].title;
+      const a2 = document.createElement('span'); a2.textContent = score(s).pct + '%' + (s.clk && clkMs(s.clk) >= 60000 ? ' · ' + fmtDur(clkMs(s.clk)) : '') + (s.cmin ? ' · ' + (R[s.r].cardio ? R[s.r].cardio.name.toLowerCase() : 'cardio') + ' ' + s.cmin + ' min' : '');
+      li.append(a1, a2); ul.appendChild(li);
+    }
+    hd.appendChild(ul);
+  } else {
+    const p0 = document.createElement('p'); p0.className = 'tip'; p0.textContent = 'Todavía no hay entrenos.'; hd.appendChild(p0);
+  }
+  main.appendChild(hd);
+
+  /* Ayuda y configuración: guía, borrar lo de hoy, tu rutina y copia de seguridad */
+  const cfg = fold2('cfgbox', 'Ayuda y configuración');
+  const cfgBody = cfg;
   const cardioName = (ORDER.map(k => R[k].cardio).find(Boolean) || {}).name;
-  const g = document.createElement('details'); g.className = 'guide';
-  g.innerHTML = '<summary>Cómo elegir y subir el peso</summary><ul>' +
+  const g = document.createElement('div'); g.className = 'guide-in';
+  g.innerHTML = '<h3>Cómo elegir y subir el peso</h3><ul>' +
     (ORDER.length > 1 ? '<li><b>Orden:</b> ' + ORDER.join(' → ') + ' y vuelta a empezar, sin días fijos. Si faltas un día, no pasa nada: se retoma donde lo dejaste.</li>' : '') +
     '<li><b>Primer día de cada rutina:</b> peso con el que termines cada serie dejando 1-2 repeticiones en la recámara. Mejor quedarte corto que perder la técnica.</li>' +
     '<li><b>Doble progresión:</b> cuando hagas todas las series en el número alto del rango (p. ej. 4×12 en un 8-12), la próxima vez sube 2-2,5 kg en tren superior o 5 kg en prensa, hip thrust y peso muerto, y vuelve al número bajo.</li>' +
@@ -1216,22 +1315,7 @@ function render(){
     (cardioName ? '<li><b>' + richText(cardioName) + ' después de las pesas</b>, no antes: así llegas fresco a los ejercicios de fuerza.</li>' : '') +
     '<li><b>Cada 6-8 semanas</b>, haz una semana más suave (2 series por ejercicio en vez de 3-4) para recuperar.</li>' +
     '</ul>';
-  main.appendChild(g);
-
-  /* Historial */
-  const hs = history().slice(0, 8);
-  if (hs.length){
-    const hb = document.createElement('section'); hb.className = 'block';
-    hb.innerHTML = '<h3>Últimos entrenos</h3><ul class="hist"></ul>';
-    const ul = hb.querySelector('ul');
-    for (const s of hs){
-      const li = document.createElement('li');
-      const a1 = document.createElement('span'); a1.textContent = wday(s.d) + ' ' + fdate(s.d) + ' · ' + s.r + ' ' + R[s.r].title;
-      const a2 = document.createElement('span'); a2.textContent = score(s).pct + '%' + (s.clk && clkMs(s.clk) >= 60000 ? ' · ' + fmtDur(clkMs(s.clk)) : '') + (s.cmin ? ' · ' + (R[s.r].cardio ? R[s.r].cardio.name.toLowerCase() : 'cardio') + ' ' + s.cmin + ' min' : '');
-      li.append(a1, a2); ul.appendChild(li);
-    }
-    main.appendChild(hb);
-  }
+  cfgBody.appendChild(g);
 
   const tools = document.createElement('div'); tools.className = 'tools';
   tools.innerHTML = '<span id="status"></span>';
@@ -1243,7 +1327,7 @@ function render(){
     delete state.ses[sesKey(rk)]; scheduleSave(); render();
   });
   tools.appendChild(reset);
-  main.appendChild(tools);
+  cfgBody.appendChild(tools);
   const mp = document.createElement('section'); mp.className = 'block myprog';
   mp.innerHTML = '<h3>Tu rutina</h3><p class="pname"></p><p class="tip"></p>';
   mp.querySelector('.pname').textContent = PROG.name;
@@ -1262,13 +1346,13 @@ function render(){
     rb.addEventListener('click', () => {
       if (!rArm){ rb.textContent = '¿Seguro? Pulsa otra vez'; rArm = setTimeout(() => { rArm = null; rb.textContent = '↺ Volver a la rutina original'; }, 3000); return; }
       clearTimeout(rArm);
-      delete state.prog; state.rest = {}; applyProgram(BASE_PROG);
+      delete state.prog; state.rest = {}; state.cycle = { since: today }; applyProgram(BASE_PROG);
       if (store) store.save(state); goStart(); render(); bkMsg('Has vuelto a la rutina original.');
     });
     mrow.appendChild(rb);
   }
   mp.appendChild(mrow);
-  main.appendChild(mp);
+  cfgBody.appendChild(mp);
 
   const bk = document.createElement('section'); bk.className = 'block backup';
   bk.innerHTML = '<h3>Copia de seguridad</h3><p class="tip">Tus registros se guardan solo en este móvil. Haz una copia de vez en cuando (por ejemplo, a Google Drive) por si borras los datos del navegador o cambias de móvil.</p>';
@@ -1281,7 +1365,8 @@ function render(){
   fi.addEventListener('change', () => { const f = fi.files && fi.files[0]; if (f) importData(f); fi.value = ''; });
   bx.append(exb, imb, fi); bk.appendChild(bx);
   const bmsg = document.createElement('p'); bmsg.id = 'bkmsg'; bmsg.className = 'tip'; bmsg.style.margin = '8px 0 0'; bk.appendChild(bmsg);
-  main.appendChild(bk);
+  cfgBody.appendChild(bk);
+  main.appendChild(cfg);
   setStatus(store ? store.label : 'Cargando…');
 
   function paintAll(){
@@ -1476,7 +1561,7 @@ function importData(file){
       // Archivo de rutina
       if (obj && obj.tipo === 'rutina-gym'){
         let P; try{ P = parseProgram(obj); }catch(e){ bkMsg('Esta rutina tiene un problema: ' + e.message); return; }
-        state.prog = obj; state.rest = {};
+        state.prog = obj; state.rest = {}; state.cycle = { since: today };
         applyProgram(P);
         if (store) store.save(state);
         goStart(); render();
@@ -1504,6 +1589,7 @@ function clean(s){
   s = s && typeof s === 'object' ? s : {};
   const out = { work: s.work || {}, ses: s.ses || {}, rest: s.rest || {} };
   if (s.prog && typeof s.prog === 'object') out.prog = s.prog;
+  if (s.cycle && typeof s.cycle === 'object') out.cycle = s.cycle;
   // Conserva las sesiones de los últimos 120 días (máx. 80)
   const cutoff = localDate(new Date(Date.now() - 120*864e5));
   const keys = Object.keys(out.ses).filter(k => k.slice(0,10) >= cutoff).sort().reverse().slice(0, 80);
