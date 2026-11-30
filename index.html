@@ -151,6 +151,8 @@ main.wrap{padding-bottom:90px}
 .ci.line{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #hclock .sc-time{flex:0 1 auto;white-space:nowrap}
 .hicons{display:flex;gap:2px;flex:none;margin-left:auto}
+.hicons.foot{justify-content:center;gap:28px;margin:22px 0 0;padding-top:14px;border-top:1px solid var(--line)}
+.hicons.foot .hicon{color:var(--muted)}
 .hicon{position:relative;width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
 .hicon:active{background:var(--line)}
 .hicon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -933,7 +935,7 @@ function render(){
   const prog = document.createElement('div');
   prog.innerHTML = '<div class="chips"></div><div class="pline"><div class="progress"><i></i></div><div class="ptext"></div></div>';
   const hp = $('#hprog'); hp.innerHTML = '';
-  const hc = $('#hclock'); hc.innerHTML = ''; hc.append(sessionClock(), headIcons(cyc.complete)); hp.appendChild(prog);
+  const hc = $('#hclock'); hc.innerHTML = ''; hc.append(sessionClock()); hp.appendChild(prog);
 
   function sessionClock(){
     const box = document.createElement('div'); box.className = 'sclock';
@@ -1400,7 +1402,7 @@ function render(){
     '<li><b>Descansos:</b> respétalos en los ejercicios grandes (2 min); en los pequeños puedes ir algo más rápido. El reloj de descanso arranca solo al marcar una serie; con <b>−</b> y <b>+</b> en el propio reloj lo cambias de 15 en 15 s y se recuerda para ese ejercicio. Con ↺ vuelves al del programa.</li>' +
     '<li><b>Ejercicios por tiempo</b> (plancha…): pulsa <b>▶</b>, cuenta 3, 2, 1 para que te dé tiempo a dejar el móvil y empieza. Al acabar el tiempo, la serie se marca sola y empieza el descanso.</li>' +
     '<li><b>Tiempo del entreno:</b> pulsa <b>▶ Empezar entreno</b> al llegar. Puedes pausarlo y seguir; sigue contando aunque cierres la app. Mientras cuenta, la pantalla no se apaga sola. Se para solo al completar la rutina; también puedes pulsar <b>■ Terminar</b> (dos veces, para no hacerlo sin querer). El tiempo queda guardado en el historial.</li>' +
-    '<li><b>Arriba a la derecha:</b> historial (y el ciclo de la rutina), esta ayuda y la configuración (tu rutina y la copia de seguridad).</li>' +
+    '<li><b>Al final de la página:</b> historial (y el ciclo de la rutina), esta ayuda y la configuración (tu rutina y la copia de seguridad).</li>' +
     '<li><b>Plegar:</b> toca el título de cualquier ejercicio para plegarlo o desplegarlo. Los terminados se pliegan solos.</li>' +
     (cardioName ? '<li><b>' + richText(cardioName) + ' después de las pesas</b>, no antes: así llegas fresco a los ejercicios de fuerza.</li>' : '') +
     '<li><b>Cada 6-8 semanas</b>, haz una semana más suave (2 series por ejercicio en vez de 3-4) para recuperar.</li>' +
@@ -1461,6 +1463,9 @@ function render(){
     help: { title:'Ayuda', el:help },
     cfg:  { title:'Configuración', el:cfg }
   };
+  // Iconos al final de la página (poco uso): historial, ayuda y configuración
+  const foot = headIcons(cyc.complete); foot.classList.add('foot');
+  main.appendChild(foot);
   refreshSheet();
   setStatus(store ? store.label : 'Cargando…');
 
