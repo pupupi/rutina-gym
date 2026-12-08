@@ -174,6 +174,8 @@ body.noscroll{overflow:hidden}
 .helpbox li b{color:var(--ink)}
 .helpbox .guide-in h3{margin-top:2px}
 .cyclenote{cursor:pointer}
+.cyclenote.pend{cursor:default;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.cyclenote.pend .bkrow{margin-top:8px}
 .cyclenote u{color:var(--accent);font-weight:600}
 .guide-in h3{margin:10px 0 0;font:700 1.05rem "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ink)}
 main .cfgbox .block,.cfgbox .block{border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent;padding:12px 0 4px;margin:12px 0 0}
@@ -593,7 +595,14 @@ let state = { work:{}, ses:{}, rest:{} };
 let store = null, saveTimer = null;
 const $ = s => document.querySelector(s);
 function localDate(d){ d = d || new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-const today = localDate();
+let today = localDate();
+/* Si la app se queda abierta en segundo plano de un día para otro, actualiza la fecha al volver */
+function checkDay(){
+  const d = localDate();
+  if (d !== today){ today = d; if (typeof render === 'function' && store) render(); }
+}
+window.addEventListener('focus', checkDay);
+window.addEventListener('pageshow', checkDay);
 const fmt = v => Number(v).toLocaleString('es-ES');
 const fdate = s => { const [y,m,d] = s.split('-'); return d+'/'+m; };
 const WD = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
@@ -673,6 +682,26 @@ function cycleInfo(){
   const goal = n * ORDER.length;
   const done = ORDER.reduce((a, k) => a + Math.min(cnt[k], n), 0);
   return { n, cnt, goal, done, pct: Math.round(done / goal * 100), complete: done >= goal };
+}
+/* Último entreno de un día anterior (hasta 3 días) que quedó a medias, para pasarlo a hoy */
+function pendingSession(){
+  const h = sessionHistory(); if (!h.length) return null;
+  const last = h[0];
+  if (last.d >= today || last.keep) return null;
+  const sc = score(last);
+  if (!sc.any || sc.pct >= 100) return null;
+  const [y,m,d] = last.d.split('-').map(Number), [y2,m2,d2] = today.split('-').map(Number);
+  if ((new Date(y2,m2-1,d2) - new Date(y,m-1,d)) / 864e5 > 3) return null;
+  return last;
+}
+function resumeSession(s){
+  const oldKey = Object.keys(state.ses).find(k => state.ses[k] === s);
+  if (oldKey) delete state.ses[oldKey];
+  s.d = today; delete s.keep; touch(s);
+  if (s.clk){ if (s.clk.run) s.clk.run = 0; delete s.clk.end; }   // el cronómetro queda en pausa
+  state.ses[sesKey(s.r)] = s;
+  if (store) store.save(state);
+  history_replace(s.r); render(); window.scrollTo(0, 0);
 }
 function nextRoutine(){
   const h = sessionHistory();
@@ -913,6 +942,21 @@ function render(){
     if (rk !== nx.r && !nx.todayDone) rot.innerHTML += ' (Estás viendo la ' + rk + ').';
   }
   main.appendChild(rot);
+  const pend = pendingSession();
+  if (pend){
+    const pn = document.createElement('div'); pn.className = 'cyclenote pend';
+    const pt = document.createElement('p'); pt.style.margin = '0';
+    pt.innerHTML = '<b></b> ';
+    pt.querySelector('b').textContent = 'El entreno ' + pend.r + ' · ' + R[pend.r].title + ' del ' + wday(pend.d) + ' ' + fdate(pend.d) + ' quedó a medias (' + score(pend).pct + '%).';
+    pt.appendChild(document.createTextNode('¿Lo pasas a hoy y lo continúas?'));
+    const prow = document.createElement('div'); prow.className = 'bkrow';
+    const pb1 = document.createElement('button'); pb1.type = 'button'; pb1.textContent = 'Continuar hoy';
+    pb1.addEventListener('click', () => resumeSession(pend));
+    const pb2 = document.createElement('button'); pb2.type = 'button'; pb2.textContent = 'No, dejarlo así';
+    pb2.addEventListener('click', () => { pend.keep = true; if (store) store.save(state); render(); });
+    prow.append(pb1, pb2); pn.append(pt, prow);
+    main.appendChild(pn);
+  }
   const cyc = cycleInfo();
   if (cyc.complete){
     const cn = document.createElement('p'); cn.className = 'cyclenote';
@@ -1722,6 +1766,7 @@ async function init(){
 // Guarda al momento si la app pasa a segundo plano o se cierra
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && store){ clearTimeout(saveTimer); store.save(state); }
+  if (document.visibilityState === 'visible') checkDay();
   syncWakeLock();   // al volver a la app se pide otra vez
 });
 window.addEventListener('hashchange', render);
