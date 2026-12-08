@@ -174,6 +174,13 @@ body.noscroll{overflow:hidden}
 .helpbox li b{color:var(--ink)}
 .helpbox .guide-in h3{margin-top:2px}
 .cyclenote{cursor:pointer}
+#hclock .sc-time[role=button]{cursor:pointer;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:4px}
+.clkedit .tip{margin:4px 0 12px}
+.ce-row{display:flex;align-items:center;justify-content:center;gap:10px;margin:6px 0 16px}
+.ce-f{display:inline-flex;align-items:baseline;gap:4px;color:var(--muted);font-weight:600}
+.ce-f input{width:64px;font:700 1.6rem "Barlow Condensed","Arial Narrow",sans-serif;text-align:center;padding:6px;border:2px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+.ce-step{width:48px;height:48px;border-radius:50%;border:2px solid var(--accent);background:transparent;color:var(--accent);font:700 1rem Barlow,Arial,sans-serif;cursor:pointer}
+.clkedit .ce-ok{background:var(--accent);color:#fff;border-color:var(--accent)}
 .cyclenote.pend{cursor:default;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
 .cyclenote.pend .bkrow{margin-top:8px}
 .cyclenote u{color:var(--accent);font-weight:600}
@@ -811,6 +818,38 @@ function openSheet(name){
   if (!was){ try{ history.pushState({sheet:1}, ''); }catch(e){} }
   refreshSheet(true);
 }
+/* Corregir el tiempo del entreno de hoy de una rutina */
+function openClockEditor(rk){
+  const ses = state.ses[sesKey(rk)]; if (!ses || !ses.clk) return;
+  const c = ses.clk;
+  let mins = Math.floor(clkMs(c) / 60000);
+  const box = document.createElement('div'); box.className = 'panel clkedit';
+  box.innerHTML =
+    '<p class="tip">Si se te olvidó empezar, pararlo o se interrumpió, pon aquí el tiempo real del entreno de hoy.</p>' +
+    '<div class="ce-row">' +
+      '<button type="button" class="ce-step" data-d="-5" aria-label="5 minutos menos">−5</button>' +
+      '<label class="ce-f"><input type="number" inputmode="numeric" min="0" max="9" class="ce-h" aria-label="Horas"><span>h</span></label>' +
+      '<label class="ce-f"><input type="number" inputmode="numeric" min="0" max="59" class="ce-m" aria-label="Minutos"><span>min</span></label>' +
+      '<button type="button" class="ce-step" data-d="5" aria-label="5 minutos más">+5</button>' +
+    '</div>' +
+    '<div class="bkrow"><button type="button" class="ce-ok">Guardar</button><button type="button" class="ce-no">Cancelar</button></div>';
+  const ih = box.querySelector('.ce-h'), im = box.querySelector('.ce-m');
+  const show = () => { ih.value = Math.floor(mins / 60); im.value = mins % 60; };
+  const read = () => { const h = Math.max(0, Math.min(9, Math.floor(Number(ih.value) || 0))), m = Math.max(0, Math.floor(Number(im.value) || 0)); mins = Math.min(599, h*60 + m); };
+  box.querySelectorAll('.ce-step').forEach(b => b.addEventListener('click', () => { read(); mins = Math.max(0, Math.min(599, mins + Number(b.dataset.d))); show(); }));
+  ih.addEventListener('change', () => { read(); show(); }); im.addEventListener('change', () => { read(); show(); });
+  box.querySelector('.ce-ok').addEventListener('click', () => {
+    read();
+    const ms = mins * 60000;
+    if (c.run){ c.acc = ms; c.run = Date.now(); } else c.acc = ms;   // si está en marcha, sigue contando desde ahí
+    touch(ses); if (store) store.save(state);
+    closeSheet(); render();
+  });
+  box.querySelector('.ce-no').addEventListener('click', () => closeSheet());
+  show();
+  SHEETS.clk = { title:'Tiempo del entreno', el:box };
+  openSheet('clk');
+}
 function closeSheet(fromBack){
   if (!sheetOpen) return;
   sheetOpen = null;
@@ -985,6 +1024,9 @@ function render(){
     const box = document.createElement('div'); box.className = 'sclock';
     const main = document.createElement('button'); main.type = 'button'; main.className = 'sc-main';
     const time = document.createElement('span'); time.className = 'sc-time'; time.setAttribute('aria-live','off');
+    // Tocar el tiempo permite corregirlo
+    time.setAttribute('role','button'); time.tabIndex = 0; time.title = 'Corregir el tiempo del entreno';
+    time.addEventListener('click', () => { if (clk()) openClockEditor(rk); });
     const stop = document.createElement('button'); stop.type = 'button'; stop.className = 'sc-stop';
     box.append(main, time, stop);
     let armed = null;
@@ -1445,7 +1487,7 @@ function render(){
     '<li><b>Si no llegas</b> al número bajo del rango en dos sesiones seguidas, baja un escalón de peso.</li>' +
     '<li><b>Descansos:</b> respétalos en los ejercicios grandes (2 min); en los pequeños puedes ir algo más rápido. El reloj de descanso arranca solo al marcar una serie; con <b>−</b> y <b>+</b> en el propio reloj lo cambias de 15 en 15 s y se recuerda para ese ejercicio. Con ↺ vuelves al del programa.</li>' +
     '<li><b>Ejercicios por tiempo</b> (plancha…): pulsa <b>▶</b>, cuenta 3, 2, 1 para que te dé tiempo a dejar el móvil y empieza. Al acabar el tiempo, la serie se marca sola y empieza el descanso.</li>' +
-    '<li><b>Tiempo del entreno:</b> pulsa <b>▶ Empezar entreno</b> al llegar. Puedes pausarlo y seguir; sigue contando aunque cierres la app. Mientras cuenta, la pantalla no se apaga sola. Se para solo al completar la rutina; también puedes pulsar <b>■ Terminar</b> (dos veces, para no hacerlo sin querer). El tiempo queda guardado en el historial.</li>' +
+    '<li><b>Tiempo del entreno:</b> pulsa <b>▶ Empezar entreno</b> al llegar. Puedes pausarlo y seguir; sigue contando aunque cierres la app. Mientras cuenta, la pantalla no se apaga sola. Toca el tiempo para corregirlo si se te olvidó empezarlo o pararlo. Se para solo al completar la rutina; también puedes pulsar <b>■ Terminar</b> (dos veces, para no hacerlo sin querer). El tiempo queda guardado en el historial.</li>' +
     '<li><b>Al final de la página:</b> historial (y el ciclo de la rutina), esta ayuda y la configuración (tu rutina y la copia de seguridad).</li>' +
     '<li><b>Plegar:</b> toca el título de cualquier ejercicio para plegarlo o desplegarlo. Los terminados se pliegan solos.</li>' +
     (cardioName ? '<li><b>' + richText(cardioName) + ' después de las pesas</b>, no antes: así llegas fresco a los ejercicios de fuerza.</li>' : '') +
