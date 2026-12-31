@@ -1612,6 +1612,23 @@ function render(){
   mp.appendChild(mrow);
   cfgBody.appendChild(mp);
 
+  const nt = document.createElement('section'); nt.className = 'block backup';
+  nt.innerHTML = '<h3>Aviso al salir de la app</h3><p class="tip"></p><div class="bkrow"><button type="button"></button></div>';
+  const ntT = nt.querySelector('.tip'), ntB = nt.querySelector('button');
+  const paintNt = () => {
+    ntB.hidden = !notifCan() || Notification.permission === 'denied';
+    ntB.textContent = notifOn() ? '🔕 Desactivar aviso' : '🔔 Activar aviso';
+    ntT.textContent = !notifCan() ? 'Este navegador no permite notificaciones. Instala la app en la pantalla de inicio y prueba otra vez.'
+      : Notification.permission === 'denied' ? 'Las notificaciones están bloqueadas. Permítelas para Rutina gym en los ajustes del móvil.'
+      : 'Si sales durante un descanso, una notificación te dice a qué hora termina y otra te avisa al acabar. Si el móvil duerme la app para ahorrar batería, la segunda puede llegar tarde o no llegar.';
+  };
+  ntB.addEventListener('click', async () => {
+    const on = notifOn();
+    try{ if (!on) await Notification.requestPermission(); localStorage.setItem(NOTIF_KEY, on ? '0' : '1'); }catch(e){}
+    paintNt();
+  });
+  paintNt(); cfgBody.appendChild(nt);
+
   const bk = document.createElement('section'); bk.className = 'block backup';
   bk.innerHTML = '<h3>Copia de seguridad</h3><p class="tip">Tus registros se guardan solo en este móvil. Haz una copia de vez en cuando (por ejemplo, a Google Drive) por si borras los datos del navegador o cambias de móvil.</p>';
   const bx = document.createElement('div'); bx.className = 'bkrow';
@@ -1735,10 +1752,72 @@ function showAlarm(title, sub){
   clearTimeout(a._t); a._t = setTimeout(() => a.classList.remove('on'), 8000);
 }
 
+/* ----- Al salir de la app con el descanso en marcha -----
+   El móvil puede congelar o cerrar la página, así que la hora de fin se guarda aparte (no va en las copias)
+   y al volver se recalcula todo con la hora real. */
+const REST_KEY = 'rutina-gym-descanso', NOTIF_KEY = 'rutina-gym-avisos';
+function keepTimer(){
+  try{
+    if (TM && TM.kind === 'rest') localStorage.setItem(REST_KEY, JSON.stringify({tag:TM.tag, total:TM.total, end:TM.end}));
+    else localStorage.removeItem(REST_KEY);
+  }catch(e){}
+}
+let endedAway = 0;   // hora a la que terminó un descanso con la app fuera de la pantalla
+const agoText = ms => { const s = Math.max(0, Math.round(ms/1000)); return s < 60 ? s + ' s' : tfmt(s) + ' min'; };
+function showEndedAway(){
+  if (!endedAway) return;
+  const ago = Date.now() - endedAway; endedAway = 0;
+  if (ago < 15*60e3) showAlarm('¡Descanso terminado!', (ago > 2000 ? 'Terminó hace ' + agoText(ago) + ' · ' : '') + 'toca para cerrar');
+}
+/* Si el móvil cerró la app, recupera el descanso que estaba en marcha */
+function restoreTimer(){
+  let t = null; try{ t = JSON.parse(localStorage.getItem(REST_KEY) || 'null'); }catch(e){}
+  if (!t || !Number.isFinite(t.end) || !(t.total > 0)) return;
+  if (t.end <= Date.now()){ endedAway = t.end; keepTimer(); showEndedAway(); return; }
+  startTimer(null, t.total, {kind:'rest', tag:t.tag, end:t.end, adjust: d => {
+    let def = null; for (const k of ORDER) for (const it of R[k].items) if (it.k === t.tag) def = it;
+    if (!def) return;
+    const v = Math.min(REST_MAX, Math.max(REST_MIN, slotRest(def) + d));
+    state.rest = state.rest || {};
+    if (v === restSecs(def.rest)) delete state.rest[t.tag]; else state.rest[t.tag] = v;
+    scheduleSave(); render();
+  }});
+}
+/* Notificaciones del móvil (se activan en Configuración) */
+const notifCan = () => 'Notification' in window && 'serviceWorker' in navigator;
+function notifOn(){ try{ return notifCan() && Notification.permission === 'granted' && localStorage.getItem(NOTIF_KEY) === '1'; }catch(e){ return false; } }
+async function notify(title, body, loud){
+  if (!notifOn()) return;
+  try{
+    const reg = await navigator.serviceWorker.ready;
+    if (document.visibilityState !== 'hidden') return;
+    const o = { body, tag:'descanso', icon:'icon-192.png', silent:!loud, renotify:!!loud };
+    if (loud) o.vibrate = [400,150,400,150,600];
+    await reg.showNotification(title, o);
+  }catch(e){}
+}
+async function clearNotif(){
+  if (!notifCan()) return;
+  try{ const reg = await navigator.serviceWorker.getRegistration(); if (reg) (await reg.getNotifications({tag:'descanso'})).forEach(n => n.close()); }catch(e){}
+}
+function timerHidden(){
+  if (TM && TM.kind === 'rest') notify('Descansando', 'Termina a las ' + new Date(TM.end).toLocaleTimeString('es-ES'), false);
+}
+function timerVisible(){
+  clearNotif();
+  if (TM) tickTimer();       // si ya terminó, lo resuelve ahora
+  if (TM){                   // sigue en marcha: los pitidos se vuelven a programar con la hora real
+    cancelBeeps();
+    const ctx = getAudio(), again = () => { if (TM){ cancelBeeps(); scheduleBeeps(); } };
+    if (ctx && ctx.state !== 'running') ctx.resume().then(again).catch(() => {}); else again();
+  }
+  showEndedAway();
+}
+
 function stopTimer(){
   clearInterval(timerInt); timerInt = null; cancelBeeps();
   if (TM && TM.owner) TM.owner.classList.remove('run');
-  TM = null;
+  TM = null; keepTimer();
   const p = document.getElementById('tpill'); if (p) p.classList.remove('on');
 }
 /* Descanso desde cero (al marcar una serie). adjust(d) guarda el cambio de − / + para ese ejercicio */
@@ -1751,7 +1830,8 @@ function startTimer(owner, secs, opt){
   stopTimer();
   getAudio();   // el navegador solo deja activar el sonido al pulsar un botón
   const kind = opt.kind || 'rest', pre = kind === 'work' ? 3 : 0;
-  TM = { kind, owner, tag:opt.tag, adjust:opt.adjust || null, onDone:opt.onDone || null, total:restSecs(secs), end:Date.now() + (pre + restSecs(secs))*1000 };
+  TM = { kind, owner, tag:opt.tag, adjust:opt.adjust || null, onDone:opt.onDone || null, total:restSecs(secs), end:opt.end || Date.now() + (pre + restSecs(secs))*1000 };
+  endedAway = 0; keepTimer();
   if (owner) owner.classList.add('run');
   scheduleBeeps();
   const pill = floatPill(); pill.classList.add('on');
@@ -1763,13 +1843,21 @@ function tickTimer(){
   const pill = floatPill(), main = pill.querySelector('.tp-main');
   const left = Math.max(0, Math.ceil((TM.end - Date.now())/1000));
   if (left <= 0){
-    const kind = TM.kind, onDone = TM.onDone;
-    clearInterval(timerInt); timerInt = null; beeps = [];
+    const kind = TM.kind, onDone = TM.onDone, end = TM.end, late = Date.now() - end, away = document.visibilityState === 'hidden';
+    clearInterval(timerInt); timerInt = null;
+    if (late > 3000) cancelBeeps(); else beeps = [];   // si la página estuvo congelada, los pitidos ya no vienen a cuento
     if (TM.owner) TM.owner.classList.remove('run');
-    TM = null; pill.classList.remove('on');
+    TM = null; keepTimer(); pill.classList.remove('on');
     try{ navigator.vibrate && navigator.vibrate([400,150,400,150,600]); }catch(e){}
     // Ejercicio por tiempo: la serie se marca sola y empieza el descanso
-    if (kind === 'work'){ if (onDone) onDone(); }
+    if (kind === 'work'){
+      if (onDone) onDone();
+      // La serie acabó hace rato: el descanso cuenta desde entonces
+      if (late > 3000 && TM && TM.kind === 'rest'){ TM.end -= late; keepTimer(); cancelBeeps(); if (TM.end > Date.now()) scheduleBeeps(); tickTimer(); }
+      if (away) timerHidden();
+    }
+    else if (away){ endedAway = end; notify('¡Descanso terminado!', 'A por la siguiente serie', true); }
+    else if (late > 3000){ endedAway = end; showEndedAway(); }
     else showAlarm();
     return;
   }
@@ -1787,6 +1875,7 @@ function adjustTimer(d){
   const leftS = (TM.end - Date.now())/1000;
   if (leftS + d < 1) d = Math.ceil(1 - leftS);
   TM.end += d*1000; TM.total = Math.max(1, TM.total + d);
+  keepTimer();
   if (TM.adjust) TM.adjust(d);
   cancelBeeps(); scheduleBeeps(); tickTimer();
 }
@@ -1885,11 +1974,13 @@ async function init(){
   store = localStore();
   stopOldClocks();
   render();
+  restoreTimer();
 }
 // Guarda al momento si la app pasa a segundo plano o se cierra
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && store){ clearTimeout(saveTimer); store.save(state); }
-  if (document.visibilityState === 'visible') checkDay();
+  if (document.visibilityState === 'visible'){ checkDay(); timerVisible(); }
+  else timerHidden();
   syncWakeLock();   // al volver a la app se pide otra vez
 });
 window.addEventListener('hashchange', render);

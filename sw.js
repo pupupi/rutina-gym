@@ -1,5 +1,5 @@
 /* Service worker: guarda la app en el móvil para que abra sin conexión. */
-const CACHE = 'rutina-gym-v20';
+const CACHE = 'rutina-gym-v21';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -27,4 +27,10 @@ self.addEventListener('fetch', e => {
       return r;
     })));
   }
+});
+// Al tocar la notificación del descanso se vuelve a la app
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({type:'window', includeUncontrolled:true})
+    .then(cs => cs.length ? cs[0].focus() : self.clients.openWindow('./')));
 });
